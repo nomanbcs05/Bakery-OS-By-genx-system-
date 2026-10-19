@@ -6,75 +6,81 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
 import { Search, Download, Printer, CalendarIcon } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { format } from 'date-fns';
 import { cn, safeLower } from "@/lib/utils";
 import { Navigate } from 'react-router-dom';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 type BranchFilter = 'all' | 'branch_1' | 'branch_2' | 'factory_walkin';
 
-export default function SalesHistory() {
-  const { currentUser, selectedProfile, sales, getProductById } = useApp();
+export const getBranchLabel = (sale: any) => {
+  if (!sale) return 'Unknown';
+  if (sale.type === 'factory_walkin') return 'Walk-in';
+  if (sale.branch === 'branch_1') return 'Branch 1';
+  if (sale.branch === 'branch_2') return 'Branch 2';
+  return 'Unknown';
+};
 
-  if (!currentUser) return <Navigate to="/login" replace />;
-  const [search, setSearch] = useState('');
-  const [branchFilter, setBranchFilter] = useState<BranchFilter>('all');
-  const [dateFrom, setDateFrom] = useState<Date | undefined>();
-  const [dateTo, setDateTo] = useState<Date | undefined>();
-  const summaryRef = useRef<HTMLDivElement>(null);
+export const getBranchColor = (sale: any) => {
+  if (!sale) return 'bg-secondary text-secondary-foreground';
+  if (sale.type === 'factory_walkin') return 'bg-accent text-accent-foreground';
+  if (sale.branch === 'branch_1') return 'bg-primary text-primary-foreground';
+  return 'bg-secondary text-secondary-foreground';
+};
 
-  const getSaleTimestamp = (sale: typeof sales[0]): number => {
-    if (sale.createdAt) {
-      const t = new Date(sale.createdAt).getTime();
-      if (!isNaN(t)) return t;
+export const getSaleTimestamp = (sale: any): number => {
+  if (!sale) return 0;
+  if (sale.createdAt) {
+    const t = new Date(sale.createdAt).getTime();
+    if (!isNaN(t)) return t;
+  }
+  if (sale.date && typeof sale.date === 'string' && sale.date.includes('T')) {
+    const t = new Date(sale.date).getTime();
+    if (!isNaN(t)) return t;
+  }
+  if (sale.id && typeof sale.id === 'string' && /^s\d{10,15}$/.test(sale.id)) {
+    const epoch = parseInt(sale.id.slice(1), 10);
+    if (!isNaN(epoch) && epoch > 1500000000000 && epoch < 2500000000000) {
+      return epoch;
     }
-    if (sale.date && sale.date.includes('T')) {
-      const t = new Date(sale.date).getTime();
-      if (!isNaN(t)) return t;
-    }
-    if (sale.id && /^s\d{10,15}$/.test(sale.id)) {
-      const epoch = parseInt(sale.id.slice(1), 10);
-      if (!isNaN(epoch) && epoch > 1500000000000 && epoch < 2500000000000) {
-        return epoch;
-      }
-    }
-    if (sale.date) {
-      const t = new Date(sale.date).getTime();
-      if (!isNaN(t)) return t;
-    }
-    return 0;
-  };
+  }
+  if (sale.date) {
+    const t = new Date(sale.date).getTime();
+    if (!isNaN(t)) return t;
+  }
+  return 0;
+};
 
-  const hasSaleTime = (sale: typeof sales[0]): boolean => {
-    if (sale.createdAt) return true;
-    if (sale.date && (sale.date.includes('T') || sale.date.includes(':'))) return true;
-    if (sale.id && /^s\d{10,15}$/.test(sale.id)) {
-      const epoch = parseInt(sale.id.slice(1), 10);
-      return !isNaN(epoch) && epoch > 1500000000000 && epoch < 2500000000000;
-    }
-    return false;
-  };
+export const hasSaleTime = (sale: any): boolean => {
+  if (!sale) return false;
+  if (sale.createdAt) return true;
+  if (sale.date && typeof sale.date === 'string' && (sale.date.includes('T') || sale.date.includes(':'))) return true;
+  if (sale.id && typeof sale.id === 'string' && /^s\d{10,15}$/.test(sale.id)) {
+    const epoch = parseInt(sale.id.slice(1), 10);
+    return !isNaN(epoch) && epoch > 1500000000000 && epoch < 2500000000000;
+  }
+  return false;
+};
 
-  const formatSaleDateTime = (sale: typeof sales[0]) => {
-    const dStr = formatSaleDate(sale);
-    const tStr = formatSaleTime(sale);
-    if (dStr && tStr) return `${dStr}, ${tStr}`;
-    return dStr || tStr || sale.date || '';
-  };
-
-  const formatSaleDate = (sale: typeof sales[0]) => {
-    const ts = getSaleTimestamp(sale);
-    if (!ts) return sale.date ? sale.date.split('T')[0].split(' ')[0] : '';
+export const formatSaleDate = (sale: any): string => {
+  if (!sale) return '';
+  const ts = getSaleTimestamp(sale);
+  if (!ts) return typeof sale.date === 'string' ? sale.date.split('T')[0].split(' ')[0] : '';
+  try {
     return new Date(ts).toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' });
-  };
+  } catch {
+    return '';
+  }
+};
 
-  const formatSaleTime = (sale: typeof sales[0]) => {
-    if (!hasSaleTime(sale)) return '';
-    const ts = getSaleTimestamp(sale);
-    if (!ts) return '';
+export const formatSaleTime = (sale: any): string => {
+  if (!hasSaleTime(sale)) return '';
+  const ts = getSaleTimestamp(sale);
+  if (!ts) return '';
+  try {
     return new Date(ts).toLocaleTimeString('en-US', {
       timeZone: 'Asia/Karachi',
       hour12: true,
@@ -82,10 +88,36 @@ export default function SalesHistory() {
       minute: '2-digit',
       second: '2-digit'
     });
-  };
+  } catch {
+    return '';
+  }
+};
+
+export const formatSaleDateTime = (sale: any): string => {
+  const dStr = formatSaleDate(sale);
+  const tStr = formatSaleTime(sale);
+  if (dStr && tStr) return `${dStr}, ${tStr}`;
+  return dStr || tStr || (sale && typeof sale.date === 'string' ? sale.date : '') || '';
+};
+
+function SalesHistoryContent() {
+  const { currentUser, selectedProfile, sales = [], getProductById } = useApp();
+
+  const [search, setSearch] = useState('');
+  const [branchFilter, setBranchFilter] = useState<BranchFilter>('all');
+  const [dateFrom, setDateFrom] = useState<Date | undefined>();
+  const [dateTo, setDateTo] = useState<Date | undefined>();
+  const summaryRef = useRef<HTMLDivElement>(null);
+
+  if (!currentUser) return <Navigate to="/login" replace />;
 
   const filtered = useMemo(() => {
+    if (!sales || !Array.isArray(sales)) return [];
+    const term = (search || '').toLowerCase().trim();
+
     return sales.filter(sale => {
+      if (!sale) return false;
+
       // Branch filter
       if (branchFilter !== 'all') {
         if (branchFilter === 'factory_walkin') {
@@ -94,24 +126,30 @@ export default function SalesHistory() {
           if (sale.branch !== branchFilter) return false;
         }
       }
+
       // Date filter (comparing against YYYY-MM-DD in PKT)
       const saleDateOnly = formatSaleDate(sale);
       if (dateFrom && saleDateOnly < format(dateFrom, 'yyyy-MM-dd')) return false;
       if (dateTo && saleDateOnly > format(dateTo, 'yyyy-MM-dd')) return false;
+
       // Search
-      if (search) {
-        const q = safeLower(search);
-        const matchesId = safeLower(sale.id).includes(q);
-        const matchesDateTime = safeLower(formatSaleDateTime(sale)).includes(q);
-        const matchesBranch = safeLower(getBranchLabel(sale)).includes(q);
-        const matchesProduct = sale.items.some(i => {
-          const p = getProductById(i.productId);
-          return p ? safeLower(p.name).includes(q) : false;
+      if (term) {
+        const matchesId = (sale.id || '').toString().toLowerCase().includes(term);
+        const matchesDateTime = formatSaleDateTime(sale).toLowerCase().includes(term);
+        const matchesBranch = getBranchLabel(sale).toLowerCase().includes(term);
+        const items = Array.isArray(sale.items) ? sale.items : [];
+        const matchesProduct = items.some(i => {
+          if (!i) return false;
+          const p = getProductById ? getProductById(i.productId) : null;
+          if (!p) return false;
+          const name = (p.name || (p as any).title || '').toString().toLowerCase();
+          const sku = ((p as any).sku || '').toString().toLowerCase();
+          return name.includes(term) || sku.includes(term);
         });
         if (!matchesId && !matchesDateTime && !matchesBranch && !matchesProduct) return false;
       }
       return true;
-    }).sort((a, b) => getSaleTimestamp(b) - getSaleTimestamp(a) || b.id.localeCompare(a.id));
+    }).sort((a, b) => getSaleTimestamp(b) - getSaleTimestamp(a) || (b.id || '').localeCompare(a.id || ''));
   }, [sales, branchFilter, dateFrom, dateTo, search, getProductById]);
 
   const branchSummary = useMemo(() => {
@@ -120,32 +158,23 @@ export default function SalesHistory() {
       branch_2: { count: 0, total: 0, cash: 0, card: 0 },
       factory_walkin: { count: 0, total: 0, cash: 0, card: 0 },
     };
+    if (!filtered || !Array.isArray(filtered)) return summary;
     filtered.forEach(sale => {
+      if (!sale) return;
       const key = sale.type === 'factory_walkin' ? 'factory_walkin' : (sale.branch || 'branch_1');
       const s = summary[key as keyof typeof summary];
-      s.count++;
-      s.total += sale.total;
-      if (sale.paymentMethod === 'cash') s.cash += sale.total;
-      else s.card += sale.total;
+      if (s) {
+        s.count++;
+        s.total += (sale.total || 0);
+        if (sale.paymentMethod === 'cash') s.cash += (sale.total || 0);
+        else s.card += (sale.total || 0);
+      }
     });
     return summary;
   }, [filtered]);
 
   const grandTotal = Object.values(branchSummary).reduce((s, b) => s + b.total, 0);
   const grandCount = Object.values(branchSummary).reduce((s, b) => s + b.count, 0);
-
-  const getBranchLabel = (sale: typeof sales[0]) => {
-    if (sale.type === 'factory_walkin') return 'Walk-in';
-    if (sale.branch === 'branch_1') return 'Branch 1';
-    if (sale.branch === 'branch_2') return 'Branch 2';
-    return 'Unknown';
-  };
-
-  const getBranchColor = (sale: typeof sales[0]) => {
-    if (sale.type === 'factory_walkin') return 'bg-accent text-accent-foreground';
-    if (sale.branch === 'branch_1') return 'bg-primary text-primary-foreground';
-    return 'bg-secondary text-secondary-foreground';
-  };
 
   const exportCSV = () => {
     const headers = ['Sale ID', 'Date & Time', 'Date', 'Time', 'Branch', 'Items', 'Payment', 'Total'];
@@ -155,12 +184,12 @@ export default function SalesHistory() {
       formatSaleDate(sale),
       formatSaleTime(sale),
       getBranchLabel(sale),
-      sale.items.map(i => {
-        const p = getProductById(i.productId);
+      (sale.items || []).map(i => {
+        const p = getProductById ? getProductById(i.productId) : null;
         return `${p?.name || 'Unknown'} x${i.quantity}`;
       }).join('; '),
       sale.paymentMethod,
-      sale.total.toFixed(2),
+      (sale.total || 0).toFixed(2),
     ]);
     const csv = [headers, ...rows].map(r => r.map(c => `"${c}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
@@ -205,10 +234,10 @@ export default function SalesHistory() {
         <p class="subtitle">Generated: ${format(new Date(), 'PPP p')}${dateFrom ? ' | From: ' + format(dateFrom, 'PP') : ''}${dateTo ? ' | To: ' + format(dateTo, 'PP') : ''}</p>
         <table>
           <tr><th>Branch</th><th class="right">Sales</th><th class="right">Cash</th><th class="right">Card</th><th class="right">Total</th></tr>
-          <tr><td>Branch 1</td><td class="right">${branchSummary.branch_1.count}</td><td class="right">$${branchSummary.branch_1.cash.toFixed(2)}</td><td class="right">$${branchSummary.branch_1.card.toFixed(2)}</td><td class="right">$${branchSummary.branch_1.total.toFixed(2)}</td></tr>
-          <tr><td>Branch 2</td><td class="right">${branchSummary.branch_2.count}</td><td class="right">$${branchSummary.branch_2.cash.toFixed(2)}</td><td class="right">$${branchSummary.branch_2.card.toFixed(2)}</td><td class="right">$${branchSummary.branch_2.total.toFixed(2)}</td></tr>
-          <tr><td>Walk-in</td><td class="right">${branchSummary.factory_walkin.count}</td><td class="right">$${branchSummary.factory_walkin.cash.toFixed(2)}</td><td class="right">$${branchSummary.factory_walkin.card.toFixed(2)}</td><td class="right">$${branchSummary.factory_walkin.total.toFixed(2)}</td></tr>
-          <tr class="total-row"><td>Grand Total</td><td class="right">${grandCount}</td><td class="right">$${Object.values(branchSummary).reduce((s, b) => s + b.cash, 0).toFixed(2)}</td><td class="right">$${Object.values(branchSummary).reduce((s, b) => s + b.card, 0).toFixed(2)}</td><td class="right">$${grandTotal.toFixed(2)}</td></tr>
+          <tr><td>Branch 1</td><td class="right">${branchSummary.branch_1.count}</td><td class="right">Rs. ${branchSummary.branch_1.cash.toFixed(2)}</td><td class="right">Rs. ${branchSummary.branch_1.card.toFixed(2)}</td><td class="right">Rs. ${branchSummary.branch_1.total.toFixed(2)}</td></tr>
+          <tr><td>Branch 2</td><td class="right">${branchSummary.branch_2.count}</td><td class="right">Rs. ${branchSummary.branch_2.cash.toFixed(2)}</td><td class="right">Rs. ${branchSummary.branch_2.card.toFixed(2)}</td><td class="right">Rs. ${branchSummary.branch_2.total.toFixed(2)}</td></tr>
+          <tr><td>Walk-in</td><td class="right">${branchSummary.factory_walkin.count}</td><td class="right">Rs. ${branchSummary.factory_walkin.cash.toFixed(2)}</td><td class="right">Rs. ${branchSummary.factory_walkin.card.toFixed(2)}</td><td class="right">Rs. ${branchSummary.factory_walkin.total.toFixed(2)}</td></tr>
+          <tr class="total-row"><td>Grand Total</td><td class="right">${grandCount}</td><td class="right">Rs. ${Object.values(branchSummary).reduce((s, b) => s + b.cash, 0).toFixed(2)}</td><td class="right">Rs. ${Object.values(branchSummary).reduce((s, b) => s + b.card, 0).toFixed(2)}</td><td class="right">Rs. ${grandTotal.toFixed(2)}</td></tr>
         </table>
         <h2 style="font-size:16px;margin-top:24px;">Detailed Transactions (${filtered.length})</h2>
         <table>
@@ -217,9 +246,9 @@ export default function SalesHistory() {
             <td>${sale.id}</td>
             <td>${formatSaleDateTime(sale)}</td>
             <td>${getBranchLabel(sale)}</td>
-            <td>${sale.items.map(i => { const p = getProductById(i.productId); return `${p?.name || '?'} x${i.quantity}`; }).join(', ')}</td>
+            <td>${(sale.items || []).map(i => { const p = getProductById ? getProductById(i.productId) : null; return `${p?.name || '?' } x${i.quantity}`; }).join(', ')}</td>
             <td>${sale.paymentMethod}</td>
-            <td class="right">$${sale.total.toFixed(2)}</td>
+            <td class="right">Rs. ${(sale.total || 0).toFixed(2)}</td>
           </tr>`).join('')}
         </table>
         <script>window.onload = () => { window.print(); };</script>
@@ -285,7 +314,12 @@ export default function SalesHistory() {
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input placeholder="Search by product or sale ID..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
+              <Input
+                placeholder="Search by product, SKU, date, branch or sale ID..."
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                className="pl-9"
+              />
             </div>
             <Select value={branchFilter} onValueChange={v => setBranchFilter(v as BranchFilter)}>
               <SelectTrigger className="w-full sm:w-[160px]"><SelectValue /></SelectTrigger>
@@ -362,15 +396,15 @@ export default function SalesHistory() {
                       <Badge className={getBranchColor(sale)} variant="secondary">{getBranchLabel(sale)}</Badge>
                     </TableCell>
                     <TableCell className="max-w-[200px]">
-                      {sale.items.map((item, i) => {
-                        const p = getProductById(item.productId);
-                        return <span key={i} className="block text-sm">{p?.name || 'Unknown'} x{item.quantity} @ Rs. {item.unitPrice.toFixed(2)}</span>;
+                      {(sale.items || []).map((item, i) => {
+                        const p = getProductById ? getProductById(item.productId) : null;
+                        return <span key={i} className="block text-sm">{p?.name || 'Unknown'} x{item.quantity} @ Rs. {(item.unitPrice || 0).toFixed(2)}</span>;
                       })}
                     </TableCell>
                     <TableCell>
                       <Badge variant="outline" className="capitalize">{sale.paymentMethod}</Badge>
                     </TableCell>
-                    <TableCell className="text-right font-semibold">Rs. {sale.total.toFixed(2)}</TableCell>
+                    <TableCell className="text-right font-semibold">Rs. {(sale.total || 0).toFixed(2)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -379,5 +413,13 @@ export default function SalesHistory() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function SalesHistory() {
+  return (
+    <ErrorBoundary fallbackTitle="Search failed" fallbackMessage="Failed to search sales history. Please click try again.">
+      <SalesHistoryContent />
+    </ErrorBoundary>
   );
 }

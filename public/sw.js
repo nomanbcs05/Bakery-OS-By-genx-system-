@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bakewise-v6'; // Bump version
+const CACHE_NAME = 'bakewise-v7'; // Bump version
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -48,8 +48,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Skip supabase/API calls
-  if (url.hostname.includes('supabase.co')) return;
+  // Bypass cache completely for Supabase & sales-history dynamic/API requests
+  if (
+    url.hostname.includes('supabase.co') || 
+    url.pathname.includes('sales-history') || 
+    url.href.includes('sales-history')
+  ) {
+    event.respondWith(
+      fetch(event.request).catch(() => {
+        // If navigation to sales-history fails while offline, serve cached SPA shell
+        if (event.request.mode === 'navigate') {
+          return caches.match('/index.html');
+        }
+        return new Response('Offline / Network error', { status: 503, statusText: 'Service Unavailable' });
+      })
+    );
+    return;
+  }
 
   // NETWORK FIRST for index.html and root to prevent caching old bundle links
   if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
@@ -72,6 +87,10 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) return cachedResponse;
 
+      if (event.request.url.includes('sales-history') || event.request.url.includes('supabase.co')) {
+        return fetch(event.request);
+      }
+
       return fetch(event.request).then((response) => {
         if (!response || response.status !== 200 || response.type !== 'basic') {
           return response;
@@ -85,6 +104,9 @@ self.addEventListener('fetch', (event) => {
         return response;
       }).catch((err) => {
         console.warn('Fetch failed:', err);
+        if (event.request.mode === 'navigate') {
+          return caches.match('/index.html');
+        }
         return new Response('Offline / Network error', { status: 503, statusText: 'Service Unavailable' });
       });
     })
