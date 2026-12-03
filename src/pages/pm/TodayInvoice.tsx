@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, Navigate } from 'react-router-dom';
 import { useApp } from '@/context/AppContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -51,11 +51,16 @@ export default function TodayInvoicePage() {
   const now = new Date();
   const customerName = decodeURIComponent(id || '');
 
-  // Previous balance from ledger entries
+  // Previous balance from ledger entries (captured into immutable originalPreviousBalance before creation/save)
   const customerRecords = ledgerEntries.filter(e => e.category === 'customer' && e.name === customerName);
   const totalDebit = customerRecords.reduce((sum, e) => sum + e.debit, 0);
   const totalCredit = customerRecords.reduce((sum, e) => sum + e.credit, 0);
-  const prevBalance = totalDebit - totalCredit;
+  const ledgerBalance = totalDebit - totalCredit;
+
+  // Keep originalPreviousBalance immutable once invoice creation/save begins so post-save ledger updates never double-count
+  const isBalanceLockedRef = useRef(false);
+  const lastCustomerRef = useRef(customerName);
+  const [originalPreviousBalance, setOriginalPreviousBalance] = useState<number>(ledgerBalance);
 
   // Customer info from ledger or sales
   const station = customerRecords.length > 0 ? (customerRecords[0].station || 'N/A') : 'N/A';
@@ -83,6 +88,19 @@ export default function TodayInvoicePage() {
   useEffect(() => {
     if (foundPhone && !customerPhone) setCustomerPhone(foundPhone);
   }, [foundPhone]);
+
+  // Capture initial customer ledger balance while unlocked (e.g., async finance load), never mutate after items/save
+  useEffect(() => {
+    if (lastCustomerRef.current !== customerName) {
+      lastCustomerRef.current = customerName;
+      isBalanceLockedRef.current = false;
+      setOriginalPreviousBalance(ledgerBalance);
+      return;
+    }
+    if (!isBalanceLockedRef.current && !isSaving && !isSaved) {
+      setOriginalPreviousBalance(ledgerBalance);
+    }
+  }, [customerName, ledgerBalance, isSaving, isSaved]);
 
   if (!currentUser || !selectedProfile) return <Navigate to="/login" replace />;
 
@@ -117,6 +135,7 @@ export default function TodayInvoicePage() {
       rate: rateNum,
       amount: qtyNum * rateNum,
     };
+    isBalanceLockedRef.current = true;
     setItems(prev => [...prev, newItem]);
     setSelectedProductId('');
     setItemQty('');
@@ -129,7 +148,7 @@ export default function TodayInvoicePage() {
   };
 
   const todayTotal = items.reduce((sum, item) => sum + item.amount, 0);
-  const totalAmount = todayTotal + prevBalance;
+  const totalAmount = originalPreviousBalance + todayTotal;
   const grandTotal = totalAmount;
 
   // Iframe-based A4 print
@@ -155,6 +174,8 @@ export default function TodayInvoicePage() {
 
   const handleSaveAndPrint = async () => {
     if (items.length === 0) { toast.error('Add at least one item'); return; }
+    if (isSaving || isSaved) return;
+    isBalanceLockedRef.current = true;
     setIsSaving(true);
     try {
       const todayISO = new Date().toISOString().slice(0, 10);
@@ -369,8 +390,8 @@ export default function TodayInvoicePage() {
                   <span className="font-semibold text-muted-foreground uppercase block">Previous Balance:</span>
                   <span className="text-[10px] text-muted-foreground">From Customer Ledger</span>
                 </div>
-                <span className={`font-mono font-bold text-sm ${prevBalance > 0 ? 'text-rose-600' : 'text-slate-600'}`}>
-                  PKR {prevBalance.toLocaleString()}
+                <span className={`font-mono font-bold text-sm ${originalPreviousBalance > 0 ? 'text-rose-600' : 'text-slate-600'}`}>
+                  PKR {originalPreviousBalance.toLocaleString()}
                 </span>
               </div>
               <div className="flex justify-between items-center py-2 border-t border-border/50 bg-muted/40 px-3 rounded-lg">
@@ -424,7 +445,7 @@ export default function TodayInvoicePage() {
             customer={{ name: customerName, city: station, phone: customerPhone }}
             items={items}
             todayTotal={todayTotal}
-            prevBalance={prevBalance}
+            prevBalance={originalPreviousBalance}
             totalAmount={totalAmount}
             grandTotal={grandTotal}
           />
